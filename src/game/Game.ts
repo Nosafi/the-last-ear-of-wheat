@@ -4,12 +4,12 @@ import { SaveSystem } from './systems/SaveSystem';
 import { processDirectEars, stepProduction, type ProductionEvents } from './systems/ProductionSystem';
 import { buyCarrier, buyFestival, buyProduction, buyTool, buyVehicle, discoveryReward, type PurchaseStatus } from './systems/ProgressionSystem';
 import { CARRIERS, LANDMARKS, ORDERS, POSITIONS, PRODUCTION, QUALITY, SECRETS, TOOLS, WORLD } from './config';
-import { createNewData, loadSettings, saveSettings } from './state';
+import { createNewData, harvestHealthOpacity, loadSettings, saveSettings } from './state';
 import { compactNumber, number, t } from './i18n';
 import { InputController } from './Input';
 import { FieldGrid, cellCenter } from './world/FieldGrid';
 import { FieldRenderer } from './world/FieldRenderer';
-import { DiscoveryRenderer, Settlement, box, createToolModel, createVehicle, cylinder, mesh } from './world/Settlement';
+import { DiscoveryRenderer, Settlement, box, createToolModel, createVehicle, cylinder, mesh, voxelRing } from './world/Settlement';
 import { Effects } from './world/Effects';
 import type { GameMode, GameSave, GameSnapshot, HarvestShape, InteractionData, Language, NotificationData, Panel, QualitySetting, Settings } from './types';
 
@@ -46,7 +46,7 @@ export class Game {
   private settlement: Settlement;
   private discoveryRenderer: DiscoveryRenderer;
   private effects: Effects;
-  private detectorMarker = mesh(new THREE.TorusGeometry(0.9, 0.07, 5, 24), new THREE.MeshBasicMaterial({ color: 0xffd76b, transparent: true, opacity: 0.85 }));
+  private detectorMarker = voxelRing(0.9, 0.12, new THREE.MeshBasicMaterial({ color: 0xffd76b, transparent: true, opacity: 0.85 }));
   private input: InputController;
   private audio: AudioSystem;
   private saves = new SaveSystem();
@@ -71,6 +71,9 @@ export class Game {
   private toolCooldown = 0;
   private harvestAccumulator = 0;
   private pendingHarvestClick = false;
+  private lastHarvestCell = -1;
+  private lastHarvestAt = -1;
+  private currentHarvestCell = -1;
   private swing = 0;
   private fullNotified = false;
   private pitch = -0.12;
@@ -84,6 +87,7 @@ export class Game {
   private toolRig = new THREE.Group();
   private toolModels = new Map<number, THREE.Group>();
   private carrierRig = new THREE.Group();
+  private handWorldPosition = new THREE.Vector3();
   private carrierTier = -1;
   private cinematicTime = 0;
   private cinematicDone = false;
@@ -97,14 +101,14 @@ export class Game {
   private disposed = false;
 
   constructor(private canvas: HTMLCanvasElement, private onSnapshot: (snapshot: GameSnapshot) => void) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.scene.background = new THREE.Color(0x79c7dc);
-    this.scene.fog = new THREE.Fog(0x9ccfd2, 115, 350);
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.scene.background = new THREE.Color(0x8fd3df);
+    this.scene.fog = new THREE.Fog(0xb7d9d2, 115, 350);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
     this.buildEnvironment();
@@ -155,25 +159,32 @@ export class Game {
     sun.shadow.camera.left = -90; sun.shadow.camera.right = 90; sun.shadow.camera.top = 90; sun.shadow.camera.bottom = -90;
     sun.shadow.camera.near = 10; sun.shadow.camera.far = 260; sun.shadow.bias = -0.00025;
     this.scene.add(sun);
-    const ground = mesh(new THREE.PlaneGeometry(1100, 1100), new THREE.MeshStandardMaterial({ color: 0x78934e, roughness: 1 }));
+    const ground = mesh(new THREE.PlaneGeometry(1100, 1100), new THREE.MeshStandardMaterial({ color: 0x86a85e, roughness: 1 }));
     ground.rotation.x = -Math.PI / 2; ground.position.y = -0.04; ground.receiveShadow = true; this.scene.add(ground);
-    const camp = mesh(new THREE.PlaneGeometry(128, 128), new THREE.MeshStandardMaterial({ color: 0xa9875c, roughness: 1 }));
+    const camp = mesh(new THREE.PlaneGeometry(128, 128), new THREE.MeshStandardMaterial({ color: 0xb79a6b, roughness: 1 }));
     camp.rotation.x = -Math.PI / 2; camp.position.y = 0.025; camp.receiveShadow = true; this.scene.add(camp);
-    const roadMaterial = new THREE.MeshStandardMaterial({ color: 0xc5ad85, roughness: 1 });
+    const roadMaterial = new THREE.MeshStandardMaterial({ color: 0xd4bd8f, roughness: 1 });
     for (const rotation of [0, Math.PI / 2]) {
       const road = mesh(new THREE.PlaneGeometry(128, 9), roadMaterial);
       road.rotation.set(-Math.PI / 2, 0, rotation); road.position.y = 0.035; this.scene.add(road);
     }
-    const hillGeometry = new THREE.ConeGeometry(25, 36, 7);
-    const hillMaterial = new THREE.MeshStandardMaterial({ color: 0x668b50, roughness: 1, flatShading: true });
-    const hills = new THREE.InstancedMesh(hillGeometry, hillMaterial, 28);
+    const blockGeometry = new THREE.BoxGeometry(1, 1, 1);
+    const hillMaterial = new THREE.MeshStandardMaterial({ color: 0x6f9658, roughness: 1, flatShading: true });
+    const hills = new THREE.InstancedMesh(blockGeometry, hillMaterial, 28 * 3);
     const matrix = new THREE.Matrix4();
+    let hillIndex = 0;
     for (let i = 0; i < 28; i++) {
       const angle = i / 28 * Math.PI * 2;
       const radius = 310 + (i % 4) * 15;
-      matrix.makeScale(0.7 + (i % 3) * 0.25, 0.7 + (i % 5) * 0.12, 0.8 + (i % 4) * 0.2);
-      matrix.setPosition(Math.cos(angle) * radius, 8, Math.sin(angle) * radius);
-      hills.setMatrixAt(i, matrix);
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      const width = 26 + (i % 3) * 8;
+      for (let tier = 0; tier < 3; tier++) {
+        const size = width * (1 - tier * 0.24);
+        matrix.makeScale(size, 7, size);
+        matrix.setPosition(x, 3.5 + tier * 7, z);
+        hills.setMatrixAt(hillIndex++, matrix);
+      }
     }
     this.scene.add(hills);
     const postGeometry = new THREE.BoxGeometry(0.35, 2.2, 0.35);
@@ -186,12 +197,38 @@ export class Game {
       matrix.makeTranslation(x, 1.1, z); posts.setMatrixAt(index++, matrix);
     }
     this.scene.add(posts);
-    const cloudMaterial = new THREE.MeshStandardMaterial({ color: 0xf7f0d9, roughness: 1, flatShading: true });
+    const cloudMaterial = new THREE.MeshStandardMaterial({ color: 0xfff4d8, roughness: 1, flatShading: true });
+    const clouds = new THREE.InstancedMesh(blockGeometry, cloudMaterial, 12 * 4);
+    let cloudIndex = 0;
     for (let i = 0; i < 12; i++) {
-      const cloud = new THREE.Group();
-      for (let j = 0; j < 3; j++) { const puff = mesh(new THREE.IcosahedronGeometry(5 + j * 1.5, 0), cloudMaterial, j * 7, 0, 0); puff.castShadow = false; cloud.add(puff); }
-      cloud.position.set(-240 + i * 43, 65 + (i % 3) * 9, -180 + (i % 4) * 110); this.scene.add(cloud);
+      const x = -240 + i * 43;
+      const y = 65 + (i % 3) * 9;
+      const z = -180 + (i % 4) * 110;
+      const puffs = [[0, 0, 0, 12, 4, 6], [8, 2, 0, 8, 6, 5], [-8, 1, 0, 7, 5, 5], [2, 5, 0, 6, 3, 4]];
+      for (const [dx, dy, dz, w, h, d] of puffs) {
+        matrix.makeScale(w, h, d);
+        matrix.setPosition(x + dx, y + dy, z + dz);
+        clouds.setMatrixAt(cloudIndex++, matrix);
+      }
     }
+    clouds.castShadow = false;
+    this.scene.add(clouds);
+    const trunks = new THREE.InstancedMesh(blockGeometry, new THREE.MeshStandardMaterial({ color: 0x795638, roughness: 1 }), 24);
+    const crowns = new THREE.InstancedMesh(blockGeometry, new THREE.MeshStandardMaterial({ color: 0x5f8c50, roughness: 1, flatShading: true }), 24 * 3);
+    for (let i = 0; i < 24; i++) {
+      const angle = i / 24 * Math.PI * 2 + 0.1;
+      const radius = 274 + (i % 3) * 9;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      matrix.makeScale(1.6, 7, 1.6); matrix.setPosition(x, 3.5, z); trunks.setMatrixAt(i, matrix);
+      for (let tier = 0; tier < 3; tier++) {
+        const size = 10 - tier * 2.4;
+        matrix.makeScale(size, 4.5, size);
+        matrix.setPosition(x, 8 + tier * 4, z);
+        crowns.setMatrixAt(i * 3 + tier, matrix);
+      }
+    }
+    this.scene.add(trunks, crowns);
     const beacon = cylinder(0.12, 0.6, 14, new THREE.MeshBasicMaterial({ color: 0xffd76b, transparent: true, opacity: 0.25 }), 0, 7, 0, 12);
     beacon.castShadow = false; this.scene.add(beacon);
   }
@@ -274,6 +311,7 @@ export class Game {
     this.cinematicTime = 0; this.cinematicDone = false;
     this.autosaveTimer = 0; this.returnCooldown = 0;
     this.accumulator = 0; this.harvestAccumulator = 0;
+    this.lastHarvestCell = -1; this.lastHarvestAt = -1; this.currentHarvestCell = -1;
     this.input.clear();
   }
 
@@ -539,10 +577,19 @@ export class Game {
         this.effects.loaves(shape.x - fx * 4, 3, shape.z - fz * 4);
       }
     } else this.data.carriedEars += result.amount;
-    if (id === 0 && result.changedCells.length === 1) this.fieldRenderer.animateHandHarvest(result.changedCells[0], result.amount, performance.now() / 1000);
+    if (id <= 3) {
+      this.lastHarvestCell = result.changedCells[0];
+      this.lastHarvestAt = this.data.playTimeSeconds;
+    }
+    if (id === 0 && result.changedCells.length === 1) {
+      this.camera.updateMatrixWorld();
+      this.handWorldPosition.set(0.42, -0.34, -0.72);
+      this.camera.localToWorld(this.handWorldPosition);
+      this.fieldRenderer.animateHandHarvest(result.changedCells[0], result.amount, performance.now() / 1000, this.handWorldPosition);
+    }
     const fx = -Math.sin(shape.yaw); const fz = -Math.cos(shape.yaw);
     this.effects.harvest(shape.x + fx * 1.5, 1.1, shape.z + fz * 1.5, result.amount);
-    this.swing = 1; this.audio.play(`tool${Math.min(id, 4)}`);
+    this.swing = 1; this.audio.play(id === 0 ? 'pluck' : `tool${Math.min(id, 4)}`);
     if (id !== 7 && this.data.carriedEars >= CARRIERS[this.data.highestCarrier].capacity && !this.fullNotified) {
       this.fullNotified = true; this.audio.play('full'); this.notify('tutorial.full', undefined, 'warning');
     }
@@ -660,7 +707,7 @@ export class Game {
   private applyQuality(): void {
     const quality = this.settings.quality === 'Auto' ? this.effectiveQuality : this.settings.quality;
     const config = QUALITY[quality];
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, config.pixelRatio));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, config.pixelRatio, config.renderScale));
     this.renderer.shadowMap.enabled = config.shadows;
     this.fieldRenderer?.setQuality(this.settings.quality, this.effectiveQuality);
     this.resize();
@@ -710,6 +757,16 @@ export class Game {
     return null;
   }
 
+  private wheatHealth(): GameSnapshot['wheatHealth'] {
+    if (this.currentHarvestCell >= 0) {
+      return { remainingEars: this.grid.remaining[this.currentHarvestCell], maxEars: WORLD.earsPerCell, opacity: 1 };
+    }
+    if (this.lastHarvestCell < 0 || this.lastHarvestAt < 0) return null;
+    const opacity = harvestHealthOpacity(this.data.playTimeSeconds - this.lastHarvestAt);
+    if (opacity <= 0) return null;
+    return { remainingEars: this.grid.remaining[this.lastHarvestCell], maxEars: WORLD.earsPerCell, opacity };
+  }
+
   private snapshot(): GameSnapshot {
     const position = this.currentPosition();
     return {
@@ -726,7 +783,7 @@ export class Game {
       playTimeSeconds: this.data.playTimeSeconds, harvestedEars: this.data.harvestedEars, unloadCount: this.data.unloadCount, purchaseCount: this.data.purchaseCount,
       playerPosition: { x: position.x, y: position.y, z: position.z }, activeVehicle: this.data.activeVehicle,
       vehicles: structuredClone(this.data.vehicleStates), settings: { ...this.settings }, notification: this.notification,
-      interaction: this.interaction(), hint: this.hint(), mapCells: this.grid.mapSnapshot(),
+      interaction: this.interaction(), hint: this.hint(), wheatHealth: this.wheatHealth(), mapCells: this.grid.mapSnapshot(),
       fps: this.fps, drawCalls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles,
       wheatInstances: this.fieldRenderer.activeInstances, particles: this.effects.activeParticles, dirtyChunks: this.fieldRenderer.lastDirtyCount,
       renderer: this.rendererString, debug: this.debug,
@@ -804,6 +861,9 @@ export class Game {
     const seconds = timeMs / 1000;
     this.updateCamera(seconds);
     this.updateVehicles();
+    this.currentHarvestCell = this.mode === 'PLAYING' && this.panel === 'none' && this.data.activeVehicle === null && this.data.selectedHandTool <= 3
+      ? this.grid.harvestTarget(this.shapeForTool(this.data.selectedHandTool)) : -1;
+    this.fieldRenderer.setHarvestTarget(this.currentHarvestCell);
     this.fieldRenderer.update(this.camera.position, seconds, this.settings.reducedMotion);
     this.settlement.animate(seconds, this.data.hopperEars + this.data.grainBuffer + this.data.flourBuffer > 0, this.settings.reducedMotion);
     this.discoveryRenderer.update(this.data, this.revealedSecrets, seconds, this.settings.reducedMotion);

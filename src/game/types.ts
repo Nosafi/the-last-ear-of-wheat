@@ -103,6 +103,7 @@ export interface GameSnapshot {
   notification: NotificationData | null;
   interaction: InteractionData | null;
   hint: string | null;
+  wheatHealth: { remainingEars: number; maxEars: number; opacity: number } | null;
   mapCells: Uint8Array;
   fps: number;
   drawCalls: number;

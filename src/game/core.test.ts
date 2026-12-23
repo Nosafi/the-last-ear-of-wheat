@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CARRIERS, ORDERS, PRODUCTION, TOOLS, WORLD } from './config';
-import { createNewData } from './state';
+import { createNewData, harvestHealthOpacity } from './state';
 import { FieldGrid } from './world/FieldGrid';
 import type { HarvestShape } from './types';
 import { processDirectEars, stepProduction } from './systems/ProductionSystem';
@@ -41,9 +41,11 @@ describe('FieldGrid', () => {
   it('never creates wheat on empty ground', () => {
     const grid = new FieldGrid();
     const index = grid.indexAt(0, 66);
+    const point: HarvestShape = { ...sector(), kind: 'point', radius: 2.2 };
+    expect(grid.harvestTarget(point)).toBe(index);
     grid.clearCell(index);
     const before = grid.totalRemaining;
-    const point: HarvestShape = { ...sector(), kind: 'point', radius: 2.2 };
+    expect(grid.harvestTarget(point)).toBe(-1);
     expect(grid.harvest(point, 1_000_000, 1_000_000).amount).toBe(0);
     expect(grid.totalRemaining).toBe(before);
   });
@@ -53,6 +55,16 @@ describe('FieldGrid', () => {
     grid.clearCell(0);
     const loaded = new FieldGrid(grid.remaining);
     expect(loaded.totalRemaining).toBe(WORLD.totalEars - WORLD.earsPerCell);
+  });
+});
+
+describe('harvest health bar', () => {
+  it('stays visible for five seconds and fades out over one second', () => {
+    expect(harvestHealthOpacity(0)).toBe(1);
+    expect(harvestHealthOpacity(5)).toBe(1);
+    expect(harvestHealthOpacity(5.5)).toBeCloseTo(0.5);
+    expect(harvestHealthOpacity(6)).toBe(0);
+    expect(harvestHealthOpacity(8)).toBe(0);
   });
 });
 

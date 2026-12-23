@@ -58,15 +58,24 @@ export function box(w: number, h: number, d: number, material: THREE.Material, x
   return mesh(new THREE.BoxGeometry(w, h, d), material, x, y, z);
 }
 
-export function cylinder(rt: number, rb: number, h: number, material: THREE.Material, x = 0, y = h / 2, z = 0, segments = 8): THREE.Mesh {
-  return mesh(new THREE.CylinderGeometry(rt, rb, h, segments), material, x, y, z);
+export function cylinder(rt: number, rb: number, h: number, material: THREE.Material, x = 0, y = h / 2, z = 0, _segments = 8): THREE.Mesh {
+  const radius = (rt + rb) / 2;
+  return box(radius * 2, h, radius * 2, material, x, y, z);
+}
+
+export function voxelRing(radius: number, thickness: number, material: THREE.Material): THREE.Group {
+  const ring = new THREE.Group();
+  ring.add(box(radius * 2 + thickness, thickness, thickness, material, 0, radius, 0));
+  ring.add(box(radius * 2 + thickness, thickness, thickness, material, 0, -radius, 0));
+  ring.add(box(thickness, radius * 2 - thickness, thickness, material, -radius, 0, 0));
+  ring.add(box(thickness, radius * 2 - thickness, thickness, material, radius, 0, 0));
+  return ring;
 }
 
 function roof(group: THREE.Group, width: number, y: number, z = 0, material = materials.terra): void {
-  const object = mesh(new THREE.ConeGeometry(width * 0.73, width * 0.45, 4), material, 0, y, z);
-  object.rotation.y = Math.PI / 4;
-  object.scale.z = 0.8;
-  group.add(object);
+  group.add(box(width, 0.65, width * 0.82, material, 0, y, z));
+  group.add(box(width * 0.78, 0.65, width * 0.64, material, 0, y + 0.55, z));
+  group.add(box(width * 0.5, 0.65, width * 0.42, material, 0, y + 1.1, z));
 }
 
 function house(scale = 1): THREE.Group {
@@ -88,7 +97,7 @@ export function createVehicle(toolId: number): THREE.Group {
   group.add(box(3.2 * size, 1.5 * size, 0.12, materials.blue, 0, 4.8 * size, 2.43 * size));
   group.add(box(tool.width, 0.55, 2.2, materials.gold, 0, 0.8, 4.8 * size));
   for (let x = -tool.width / 2 + 0.4; x < tool.width / 2; x += 0.8) {
-    const tooth = mesh(new THREE.ConeGeometry(0.16, 1.3, 4), materials.metal, x, 0.6, 6.1 * size);
+    const tooth = box(0.18, 1.3, 0.18, materials.metal, x, 0.6, 6.1 * size);
     tooth.rotation.x = Math.PI / 2;
     group.add(tooth);
   }
@@ -100,7 +109,7 @@ export function createVehicle(toolId: number): THREE.Group {
   if (toolId === 7) {
     group.add(cylinder(0.65, 0.8, 5, materials.dark, -1.6, 8, -1.5));
     group.add(box(3.5, 1.2, 3.5, materials.terra, 0, 6.8, -1));
-    for (const x of [-1, 0, 1]) group.add(mesh(new THREE.SphereGeometry(0.35, 6, 4), materials.glow, x, 6.8, 0.8));
+    for (const x of [-1, 0, 1]) group.add(box(0.55, 0.55, 0.55, materials.glow, x, 6.8, 0.8));
   }
   group.userData.toolId = toolId;
   collapseStaticMeshes(group);
@@ -120,8 +129,13 @@ export function createToolModel(toolId: number): THREE.Group {
     group.add(blade);
   } else if (toolId === 2 || toolId === 3) {
     group.add(cylinder(0.04, 0.05, toolId === 3 ? 1.7 : 0.75, materials.wood));
-    const curve = new THREE.TorusGeometry(toolId === 3 ? 0.65 : 0.35, 0.045, 5, 14, Math.PI * 0.85);
-    const blade = mesh(curve, materials.metal, 0.2, toolId === 3 ? 0.82 : 0.35, 0);
+    const blade = new THREE.Group();
+    blade.position.set(0.2, toolId === 3 ? 0.82 : 0.35, 0);
+    for (let i = 0; i < 4; i++) {
+      const segment = box(toolId === 3 ? 0.32 : 0.2, 0.06, 0.09, materials.metal, i * (toolId === 3 ? 0.24 : 0.14), Math.sin(i * 0.8) * 0.16, 0);
+      segment.rotation.z = -i * 0.28;
+      blade.add(segment);
+    }
     blade.rotation.z = 0.8;
     group.add(blade);
   } else {
@@ -143,21 +157,21 @@ function createSecretModel(index: number): THREE.Group {
   switch (index) {
     case 0: {
       group.add(cylinder(0.05, 0.05, 1.3, materials.metal));
-      const bowl = mesh(new THREE.SphereGeometry(0.28, 8, 5), materials.metal, 0, 0.8, 0); bowl.scale.y = 0.35; group.add(bowl); break;
+      group.add(box(0.45, 0.15, 0.4, materials.metal, 0, 0.8, 0)); break;
     }
     case 1: group.add(cylinder(0.65, 0.65, 0.18, materials.blue)); break;
-    case 2: group.add(mesh(new THREE.SphereGeometry(0.55, 8, 6), gold)); group.add(cylinder(0.18, 0.24, 0.4, gold, 0, 0.65)); break;
-    case 3: group.add(mesh(new THREE.ConeGeometry(0.55, 0.9, 10, 1, true), gold)); break;
+    case 2: group.add(box(0.85, 0.9, 0.7, gold)); group.add(cylinder(0.18, 0.24, 0.4, gold, 0, 0.65)); break;
+    case 3: group.add(box(0.85, 0.65, 0.85, gold)); group.add(box(0.45, 0.35, 0.45, gold, 0, 0.55)); break;
     case 4: group.add(box(1, 0.45, 0.6, materials.teal)); for (const x of [-0.4, 0.4]) group.add(cylinder(0.25, 0.25, 0.15, materials.dark, x, 0, 0)); break;
-    case 5: { group.add(box(0.8, 0.25, 0.8, materials.wood)); const horn = mesh(new THREE.ConeGeometry(0.55, 1, 10, 1, true), gold, 0, 0.85); horn.rotation.x = Math.PI; group.add(horn); break; }
-    case 6: group.add(mesh(new THREE.ConeGeometry(0.25, 1.5, 7), gold)); break;
+    case 5: { group.add(box(0.8, 0.25, 0.8, materials.wood)); const horn = box(0.9, 0.8, 0.9, gold, 0, 0.85); horn.rotation.x = Math.PI; group.add(horn); break; }
+    case 6: group.add(box(0.18, 1.5, 0.18, gold)); for (let i = 0; i < 4; i++) group.add(box(0.5, 0.2, 0.24, gold, 0, 0.65 + i * 0.22)); break;
     case 7: group.add(box(1.8, 0.8, 0.12, materials.teal)); group.add(box(0.12, 1.8, 0.12, materials.wood, 0, -0.8)); break;
-    case 8: { const crown = mesh(new THREE.TorusGeometry(0.5, 0.13, 5, 10), gold); crown.rotation.x = Math.PI / 2; group.add(crown); for (let i = 0; i < 5; i++) group.add(mesh(new THREE.ConeGeometry(0.13, 0.6, 4), gold, Math.sin(i * 1.256) * 0.45, 0.35, Math.cos(i * 1.256) * 0.45)); break; }
+    case 8: { const crown = voxelRing(0.5, 0.16, gold); crown.rotation.x = Math.PI / 2; group.add(crown); for (let i = 0; i < 4; i++) group.add(box(0.16, 0.6, 0.16, gold, i < 2 ? -0.45 : 0.45, 0.35, i % 2 ? -0.45 : 0.45)); break; }
     case 9: group.add(box(1.2, 0.75, 0.4, materials.terra)); break;
-    case 10: group.add(box(1.2, 2.2, 0.15, materials.darkWood)); group.add(mesh(new THREE.SphereGeometry(0.08, 6, 4), gold, 0.4, 0, 0.12)); break;
-    default: group.add(mesh(new THREE.SphereGeometry(0.3, 8, 5), gold));
+    case 10: group.add(box(1.2, 2.2, 0.15, materials.darkWood)); group.add(box(0.14, 0.14, 0.14, gold, 0.4, 0, 0.12)); break;
+    default: group.add(box(0.5, 0.5, 0.5, gold));
   }
-  const ring = mesh(new THREE.TorusGeometry(1, 0.025, 4, 24), new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, opacity: 0.7 }));
+  const ring = voxelRing(1, 0.05, new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, opacity: 0.7 }));
   ring.rotation.x = Math.PI / 2;
   ring.position.y = -0.35;
   group.add(ring);
@@ -180,7 +194,7 @@ function createLandmarkModel(index: number): THREE.Group {
     group.add(box(11.5, 13.5, 1.6, materials.terra, 0, 8.5));
     group.add(box(0.5, 4, 0.5, materials.gold, 4.5, 8));
   } else {
-    const loaf = mesh(new THREE.CapsuleGeometry(3, 9, 5, 10), materials.bread, 0, 3);
+    const loaf = box(6, 4, 12, materials.bread, 0, 3);
     loaf.rotation.z = Math.PI / 2; group.add(loaf);
     for (let x = -3; x <= 3; x += 2) { const cut = box(0.25, 0.4, 4, materials.cream, x, 5.3); cut.rotation.z = -0.5; group.add(cut); }
   }
@@ -197,7 +211,7 @@ export class Settlement {
   private permanentColliderCount = 0;
   private rotors: THREE.Object3D[] = [];
   private residents: THREE.Object3D[] = [];
-  private marker = mesh(new THREE.TorusGeometry(2.2, 0.1, 6, 32), materials.glow, POSITIONS.hopper.x, 0.15, POSITIONS.hopper.z);
+  private marker = voxelRing(2.2, 0.16, materials.glow);
 
   constructor(scene: THREE.Scene) {
     scene.add(this.group);
@@ -208,6 +222,7 @@ export class Settlement {
   }
 
   private buildPermanent(): void {
+    this.marker.position.set(POSITIONS.hopper.x, 0.15, POSITIONS.hopper.z);
     this.marker.rotation.x = Math.PI / 2;
     this.group.add(this.marker);
     const hopper = new THREE.Group();
@@ -268,7 +283,7 @@ export class Settlement {
     if (data.highestCompletedOrder >= 3) { add(house(0.9), -42, -44); add(house(), 17, -44); }
     if (data.highestCompletedOrder >= 6) {
       for (let i = 0; i < 8; i++) {
-        const person = new THREE.Group(); person.add(cylinder(0.28, 0.4, 1.2, i % 2 ? materials.teal : materials.terra)); person.add(mesh(new THREE.SphereGeometry(0.28, 7, 5), materials.cream, 0, 1));
+        const person = new THREE.Group(); person.add(cylinder(0.28, 0.4, 1.2, i % 2 ? materials.teal : materials.terra)); person.add(box(0.55, 0.55, 0.55, materials.cream, 0, 1));
         person.userData.phase = i; this.residents.push(person); add(person, -10 + i * 3, -17 - (i % 2) * 4);
       }
     }
@@ -276,10 +291,10 @@ export class Settlement {
       add(box(38, 0.18, 27, materials.cream), 0, -32);
       for (const x of [-10, 0, 10]) {
         add(box(4, 0.4, 17, materials.wood), x, -32);
-        for (let z = -38; z <= -26; z += 4) { const loaf = mesh(new THREE.CapsuleGeometry(0.35, 0.8, 3, 6), materials.bread); add(loaf, x, z); loaf.position.y = 0.9; }
+        for (let z = -38; z <= -26; z += 4) { const loaf = box(0.7, 0.35, 1.1, materials.bread); add(loaf, x, z); loaf.position.y = 0.9; }
       }
       add(box(12, 1, 6, materials.teal), 0, -49);
-      for (let i = 0; i < 18; i++) { const light = mesh(new THREE.SphereGeometry(0.12, 5, 4), materials.glow); add(light, -17 + i * 2, -22); light.position.y = 4; }
+      for (let i = 0; i < 18; i++) { const light = box(0.2, 0.2, 0.2, materials.glow); add(light, -17 + i * 2, -22); light.position.y = 4; }
     }
     data.foundSecrets.forEach((id, i) => { const index = SECRETS.findIndex(s => s.id === id); if (index >= 0) { const object = createSecretModel(index); object.scale.setScalar(0.5); add(object, -22 + (i % 3) * 4, 18); } });
     collapseStaticMeshes(this.dynamic, new Set([...this.rotors, ...this.residents]));

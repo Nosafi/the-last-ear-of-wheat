@@ -62,12 +62,13 @@ export class AudioSystem {
     this.lastPlayed.set(name, now);
     const frequencies: Record<string, number> = {
       'tool0': 180, 'tool1': 320, 'tool2': 260, 'tool3': 210, 'tool4': 95,
-      unload: 110, purchase: 620, error: 95, order: 740, secret: 880, landmark: 440,
+      pluck: 520, unload: 110, purchase: 620, error: 95, order: 740, secret: 880, landmark: 440,
       full: 190, ui: 480, bread: 520, victory: 660,
     };
     const frequency = frequencies[name] ?? 250;
-    if (name.startsWith('tool') || name === 'unload') this.burst(name === 'tool0' ? 0.045 : 0.09, name === 'unload' ? 700 : 1300, 0.13);
+    if (name.startsWith('tool') || name === 'unload' || name === 'pluck') this.burst(name === 'tool0' ? 0.045 : 0.06, name === 'unload' ? 700 : name === 'pluck' ? 1800 : 1300, name === 'pluck' ? 0.09 : 0.13);
     this.tone(frequency, 0.09, name === 'error' ? 'square' : 'triangle', this.effects, 0.12);
+    if (name === 'pluck') this.tone(frequency * 1.5, 0.12, 'sine', this.effects, 0.06, 0.04);
     if (name === 'purchase' || name === 'order' || name === 'secret' || name === 'victory') {
       this.tone(frequency * 1.25, 0.18, 'sine', this.effects, 0.08, 0.08);
       this.tone(frequency * 1.5, 0.22, 'sine', this.effects, 0.06, 0.16);

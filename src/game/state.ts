@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS } from './types';
 import type { GameData, Settings } from './types';
-import { POSITIONS, TOOLS } from './config';
+import { POSITIONS, TOOLS, WORLD } from './config';
 
 export function createNewData(): GameData {
   return {
@@ -17,6 +17,12 @@ export function createNewData(): GameData {
     })),
     activeVehicle: null, updatedAt: Date.now(),
   };
+}
+
+export function harvestHealthOpacity(age: number): number {
+  if (age <= WORLD.harvestHealthHoldSeconds) return 1;
+  const progress = (age - WORLD.harvestHealthHoldSeconds) / WORLD.harvestHealthFadeSeconds;
+  return Math.max(0, 1 - progress);
 }
 
 export function loadSettings(): Settings {

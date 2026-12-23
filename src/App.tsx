@@ -6,9 +6,13 @@ import type { GameSnapshot, Language, Settings } from './game/types';
 
 const emptySnapshot: GameSnapshot | null = null;
 
+function WheatMark() {
+  return <svg className="wheat-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" aria-hidden="true"><path d="M12 22V3M12 8 8 5M12 12l-4-3M12 16l-4-3M12 8l4-3M12 12l4-3M12 16l4-3M12 18l-5 3M12 15l5 3" /></svg>;
+}
+
 function Bar({ value, max, gold = false }: { value: number; max: number; gold?: boolean }) {
   const percent = Math.max(0, Math.min(100, max ? value / max * 100 : 0));
-  return <div className={`bar ${gold ? 'gold' : ''}`}><span style={{ width: `${percent}%` }} /></div>;
+  return <div className={`bar ${gold ? 'gold' : ''}`}><span style={{ transform: `scaleX(${percent / 100})` }} /></div>;
 }
 
 function Modal({ title, children, onClose, wide = false }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
@@ -23,7 +27,7 @@ function Modal({ title, children, onClose, wide = false }: { title: string; chil
 function Title({ game, snap, onNew }: { game: Game; snap: GameSnapshot; onNew: () => void }) {
   const lang = snap.settings.language;
   return <main className="title-screen">
-    <div className="title-top"><div className="mini-brand"><span className="brand-mark">L</span><span>{t(lang, 'game.englishTitle')}</span></div><LanguageButtons game={game} language={lang} /></div>
+    <div className="title-top"><div className="mini-brand"><span className="brand-mark"><WheatMark /></span><span>{t(lang, 'game.englishTitle')}</span></div><LanguageButtons game={game} language={lang} /></div>
     <section className="title-content">
       <div className="eyebrow title-eyebrow">{t(lang, 'game.tagline')}</div>
       <h1>{t(lang, 'game.title')}</h1>
@@ -57,6 +61,7 @@ function HUD({ game, snap }: { game: Game; snap: GameSnapshot }) {
     <section className="hud-order glass"><span className="hud-label">{t(lang, 'hud.order')}</span>{nextOrder ? <><strong>{t(lang, nextOrder.nameKey)}</strong><div className="order-numbers"><span>{compactNumber(lang, snap.breadDelivered)}</span><span>/ {compactNumber(lang, nextOrder.threshold)}</span></div><Bar value={snap.breadDelivered} max={nextOrder.threshold} /><small>{plural(lang, 'bread', nextOrder.threshold)}</small></> : <strong>{t(lang, 'hud.ordersDone')}</strong>}</section>
     <section className={`hud-tool glass ${fill >= 100 ? 'is-full' : ''}`}><div className="tool-heading"><span className="tool-number">{snap.selectedTool + 1}</span><div><span className="hud-label">{t(lang, 'hud.tool')}</span><strong>{t(lang, TOOLS[snap.selectedTool].nameKey)}</strong></div></div>{snap.activeVehicle !== 7 && <><div className="carrier-line"><span>{t(lang, CARRIERS[snap.highestCarrier].nameKey)}</span><span>{compactNumber(lang, snap.carriedEars)} / {compactNumber(lang, snap.carrierCapacity)}</span></div><Bar value={snap.carriedEars} max={snap.carrierCapacity} gold />{fill >= 100 && <small className="full-warning">{t(lang, 'tutorial.full')}</small>}</>}</section>
     {(snap.hopperEars > 0 || snap.grainBuffer > 0 || snap.flourBuffer > 0) && <section className="production-pill glass"><span className="status-dot" /><div className="production-line"><strong>{number(lang, snap.productionCapacity)} {t(lang, 'unit.ears.many')}{t(lang, 'common.perSecond')}</strong><span>{t(lang, 'hud.queue')}: {compactNumber(lang, snap.hopperEars + snap.grainBuffer)}</span></div><div className="production-bread"><span>{t(lang, 'hud.nextBread')}: {breadProgress} / {EARS_PER_BREAD}</span><Bar value={breadProgress} max={EARS_PER_BREAD} gold /></div></section>}
+    {snap.wheatHealth && <section className="wheat-health glass" style={{ opacity: snap.wheatHealth.opacity }}><div className="wheat-health-heading"><span>{t(lang, 'hud.bundle')}</span><strong>{number(lang, snap.wheatHealth.remainingEars)}</strong></div><Bar value={snap.wheatHealth.remainingEars} max={snap.wheatHealth.maxEars} gold /><small>{plural(lang, 'ears', snap.wheatHealth.remainingEars)}</small></section>}
     {snap.detectorUnlocked && <section className={`detector glass ${snap.detectorEnabled ? 'active' : ''}`}><button onClick={() => game.toggleDetector()}><kbd>F</kbd> {t(lang, 'hud.detector')}</button>{snap.detectorEnabled && (detector ? <div className="detector-signal"><span className="detector-arrow" style={{ transform: `rotate(${detector.angle}rad)` }}>↑</span><strong>{number(lang, detector.distance)} m</strong><i style={{ animationDuration: `${Math.max(0.25, detector.distance / 60)}s` }} /></div> : <small>{snap.foundSecrets.length === 12 ? t(lang, 'hud.detectorEmpty') : t(lang, 'hud.detectorFar')}</small>)}</section>}
     <div className="crosshair"><i /><i /></div>
     {snap.interaction && <div className="interaction-prompt">{t(lang, snap.interaction.key, snap.interaction.values)}</div>}

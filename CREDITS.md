@@ -15,3 +15,7 @@
 - Vitest — MIT License.
 
 Полные тексты лицензий находятся в соответствующих пакетах `node_modules` и в их исходных репозиториях. Библиотеки устанавливаются через npm и включаются в локальную сборку; runtime-обращений к CDN нет.
+
+## Дизайн-инструменты
+
+- **unslop** — Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), [репозиторий](https://github.com/heydamir/unslop), CC BY 4.0. Используется как project skill для аудита и переработки интерфейса, не входит в runtime игры. Локальная копия: `.agents/skills/unslop/`, текст лицензии: `.agents/skills/unslop/LICENSE`.

@@ -14,6 +14,8 @@ export const WORLD = {
   maxSteps: 5,
   hudHz: 8,
   autosaveSeconds: 10,
+  harvestHealthHoldSeconds: 5,
+  harvestHealthFadeSeconds: 1,
 } as const;
 
 export const CONTROLS = {
@@ -121,9 +123,9 @@ export const LANDMARKS: LandmarkConfig[] = [
 ];
 
 export const QUALITY = {
-  High: { pixelRatio: 2, shadows: true, viewDistance: 300, particles: 1200, wheatDetailDistance: 48, wheatMediumDistance: 125 },
-  Medium: { pixelRatio: 1.5, shadows: true, viewDistance: 240, particles: 700, wheatDetailDistance: 44, wheatMediumDistance: 110 },
-  Low: { pixelRatio: 1, shadows: false, viewDistance: 180, particles: 350, wheatDetailDistance: 36, wheatMediumDistance: 90 },
+  High: { pixelRatio: 2, renderScale: 0.75, shadows: true, viewDistance: 300, particles: 1200, wheatDetailDistance: 48, wheatMediumDistance: 125 },
+  Medium: { pixelRatio: 1.5, renderScale: 0.65, shadows: true, viewDistance: 240, particles: 700, wheatDetailDistance: 44, wheatMediumDistance: 110 },
+  Low: { pixelRatio: 1, renderScale: 0.55, shadows: false, viewDistance: 180, particles: 350, wheatDetailDistance: 36, wheatMediumDistance: 90 },
 } as const;
 
 export const PERFORMANCE_BUDGETS = {

@@ -105,6 +105,8 @@ export class FieldGrid {
 
   hasWheat(shape: HarvestShape): boolean { return this.candidates(shape).length > 0; }
 
+  harvestTarget(shape: HarvestShape): number { return this.candidates(shape)[0]?.index ?? -1; }
+
   harvest(shape: HarvestShape, requestedBudget: number, capacity: number): HarvestResult {
     const result: HarvestResult = { amount: 0, changedCells: [], changedChunks: new Set<number>() };
     let budget = Math.max(0, Math.min(Math.floor(requestedBudget), Math.floor(capacity)));

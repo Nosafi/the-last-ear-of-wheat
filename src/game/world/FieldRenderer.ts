@@ -3,6 +3,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { QUALITY, WORLD } from '../config';
 import type { QualitySetting } from '../types';
 import { cellCenter, type FieldGrid } from './FieldGrid';
+import { voxelRing } from './Settlement';
+
+const HAND_STALK_OFFSETS = [[-1, -1], [1, -0.9], [-0.9, 1], [1, 1]];
 
 interface Chunk {
   root: THREE.Group;
@@ -14,7 +17,7 @@ interface Chunk {
   activeCount: number;
 }
 
-export function createVoxelWheatGeometry(detailed = true): THREE.BufferGeometry {
+export function createVoxelWheatGeometry(detailed = true, singleStalk = false): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const add = (width: number, height: number, depth: number, x: number, y: number, z: number, color: number, rotationZ = 0): void => {
     const geometry = new THREE.BoxGeometry(width, height, depth);
@@ -44,22 +47,37 @@ export function createVoxelWheatGeometry(detailed = true): THREE.BufferGeometry 
     add(0.25, 0.64, 0.28, 0.18, 1.86, 0, 0xf0c04b, -0.12);
     add(0.2, 0.26, 0.2, 0, 2.37, 0, 0xf3cb5c);
   }
-  const geometry = mergeGeometries(parts, false);
+  const stalk = mergeGeometries(parts, false);
   parts.forEach(part => part.dispose());
-  if (!geometry) throw new Error('Failed to assemble voxel wheat');
+  if (!stalk) throw new Error('Failed to assemble voxel wheat');
+  if (singleStalk) {
+    stalk.computeBoundingSphere();
+    return stalk;
+  }
+  const offsets = detailed ? HAND_STALK_OFFSETS : [[-0.75, -0.2], [0.75, 0.2]];
+  const clusterParts = offsets.map(([x, z], index) => {
+    const part = stalk.clone();
+    part.scale(0.92 + index * 0.04, 0.9 + index * 0.05, 0.92 + index * 0.04);
+    part.rotateY(index * 1.7);
+    part.translate(x, 0, z);
+    return part;
+  });
+  stalk.dispose();
+  const geometry = mergeGeometries(clusterParts, false);
+  clusterParts.forEach(part => part.dispose());
+  if (!geometry) throw new Error('Failed to assemble wheat cluster');
   geometry.computeBoundingSphere();
   return geometry;
 }
 
-export function wheatCellPosition(index: number, remaining: number): { x: number; z: number } {
-  const gx = index % WORLD.gridSize;
-  const gz = Math.floor(index / WORLD.gridSize);
-  const center = cellCenter(gx, gz);
+export function wheatCellPosition(index: number, _remaining: number): { x: number; z: number } {
+  return cellCenter(index % WORLD.gridSize, Math.floor(index / WORLD.gridSize));
+}
+
+export function wheatVisualRatio(remaining: number): number {
+  const ratio = Math.round(remaining / WORLD.earsPerCell * 256) / 256;
   const harvested = WORLD.earsPerCell - remaining;
-  if (harvested <= 0) return center;
-  const angle = harvested * 2.399963229728653 + (gx * 31 + gz * 47) * 0.17;
-  const radius = 0.7 + ((harvested * 17 + gx * 13 + gz * 7) % 80) / 100;
-  return { x: center.x + Math.cos(angle) * radius, z: center.z + Math.sin(angle) * radius };
+  return Math.max(0, ratio - Math.min(harvested, 40) * 0.02);
 }
 
 export class FieldRenderer {
@@ -73,7 +91,10 @@ export class FieldRenderer {
   private wheatMaterial: THREE.MeshStandardMaterial;
   private pickedEar: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private pickedEarScale = new THREE.Vector3();
+  private pickedEarStart = new THREE.Vector3();
+  private pickedEarTarget = new THREE.Vector3();
   private pickedEarStarted = -1;
+  private harvestHighlight = voxelRing(1.85, 0.1, new THREE.MeshBasicMaterial({ color: 0xffd76b, transparent: true, opacity: 0.75, depthWrite: false }));
   private timeUniform = { value: 0 };
   activeInstances = 0;
   lastDirtyCount = 0;
@@ -90,12 +111,17 @@ export class FieldRenderer {
       shader.vertexShader = `uniform float uTime;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed.x += sin(uTime * 1.4 + position.y * 1.7) * 0.045 * position.y;`);
     };
     this.wheatMaterial.customProgramCacheKey = () => 'wheat-sway-v1';
-    this.pickedEar = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    this.pickedEar = new THREE.Mesh(createVoxelWheatGeometry(true, true), new THREE.MeshStandardMaterial({
       color: 0xffffff, emissive: 0x5a3408, emissiveIntensity: 0.25, roughness: 0.92, vertexColors: true, flatShading: true, transparent: true,
     }));
     this.pickedEar.name = 'Hand-harvested ear';
     this.pickedEar.visible = false;
     this.group.add(this.pickedEar);
+    this.harvestHighlight.name = 'Hand harvest target';
+    this.harvestHighlight.rotation.x = Math.PI / 2;
+    this.harvestHighlight.position.y = 0.06;
+    this.harvestHighlight.visible = false;
+    this.group.add(this.harvestHighlight);
     for (let cz = 0; cz < WORLD.chunksPerSide; cz++) for (let cx = 0; cx < WORLD.chunksPerSide; cx++) {
       const index = cx + cz * WORLD.chunksPerSide;
       const root = new THREE.Group();
@@ -145,7 +171,7 @@ export class FieldRenderer {
       const gz = cz * 16 + lz;
       const index = gx + gz * WORLD.gridSize;
       const ratioRaw = this.grid.remaining[index] / WORLD.earsPerCell;
-      const ratio = Math.round(ratioRaw * 256) / 256;
+      const ratio = wheatVisualRatio(this.grid.remaining[index]);
       const world = wheatCellPosition(index, this.grid.remaining[index]);
       if (ratio > 0) {
         this.position.set(world.x - chunk.root.position.x, 0, world.z - chunk.root.position.z);
@@ -174,19 +200,34 @@ export class FieldRenderer {
     chunk.surface.material.color.set(0x8d6038).lerp(new THREE.Color(0xc4922e), average * 0.82);
   }
 
-  animateHandHarvest(index: number, amount: number, time: number): void {
+  animateHandHarvest(index: number, amount: number, time: number, handTarget?: THREE.Vector3): void {
     if (index < 0 || index >= WORLD.cells || amount <= 0) return;
     const previousRemaining = this.grid.remaining[index] + amount;
     const world = wheatCellPosition(index, previousRemaining);
-    const ratio = Math.round(previousRemaining / WORLD.earsPerCell * 256) / 256;
+    const harvested = WORLD.earsPerCell - this.grid.remaining[index];
+    const stalkIndex = harvested % HAND_STALK_OFFSETS.length;
+    const [offsetX, offsetZ] = HAND_STALK_OFFSETS[stalkIndex];
+    const yaw = ((index % WORLD.gridSize * 31 + Math.floor(index / WORLD.gridSize) * 47) % 12) * Math.PI / 6;
+    const cosine = Math.cos(yaw);
+    const sine = Math.sin(yaw);
+    this.pickedEarStart.set(world.x + offsetX * cosine + offsetZ * sine, 0, world.z - offsetX * sine + offsetZ * cosine);
+    this.pickedEarTarget.copy(handTarget ?? this.pickedEarStart);
+    this.pickedEar.position.copy(this.pickedEarStart);
+    this.pickedEar.rotation.y = yaw + stalkIndex * 1.7;
+    const ratio = wheatVisualRatio(previousRemaining);
     const width = 0.32 + Math.sqrt(ratio) * 0.68;
-    this.pickedEar.position.set(world.x, 0, world.z);
-    this.pickedEar.rotation.y = ((index % WORLD.gridSize * 31 + Math.floor(index / WORLD.gridSize) * 47) % 12) * Math.PI / 6;
     this.pickedEarScale.set(width, 0.25 + ratio * 0.75, width);
     this.pickedEar.scale.copy(this.pickedEarScale);
     this.pickedEar.material.opacity = 1;
     this.pickedEar.visible = true;
     this.pickedEarStarted = time;
+  }
+
+  setHarvestTarget(index: number): void {
+    this.harvestHighlight.visible = index >= 0 && index < WORLD.cells;
+    if (!this.harvestHighlight.visible) return;
+    const world = wheatCellPosition(index, this.grid.remaining[index]);
+    this.harvestHighlight.position.set(world.x, 0.06, world.z);
   }
 
   updateAll(): void {
@@ -197,11 +238,14 @@ export class FieldRenderer {
   update(cameraPosition: THREE.Vector3, time: number, reducedMotion: boolean): void {
     this.timeUniform.value = reducedMotion ? 0 : time;
     const pickedAge = time - this.pickedEarStarted;
-    if (this.pickedEarStarted < 0 || pickedAge >= 0.28 || reducedMotion) this.pickedEar.visible = false;
+    if (this.pickedEarStarted < 0 || pickedAge >= 0.36 || reducedMotion) this.pickedEar.visible = false;
     else {
-      const scale = Math.max(0, 1 - pickedAge / 0.28);
-      this.pickedEar.scale.copy(this.pickedEarScale).multiplyScalar(scale);
-      this.pickedEar.material.opacity = scale;
+      const progress = pickedAge / 0.36;
+      const eased = 1 - Math.pow(1 - progress, 3);
+      this.pickedEar.position.lerpVectors(this.pickedEarStart, this.pickedEarTarget, eased);
+      this.pickedEar.position.y += Math.sin(progress * Math.PI) * 0.55;
+      this.pickedEar.scale.copy(this.pickedEarScale).multiplyScalar(Math.max(0.04, 1 - progress));
+      this.pickedEar.material.opacity = 1 - progress;
       this.pickedEar.visible = true;
     }
     this.lastDirtyCount = this.grid.dirtyChunks.size;
@@ -234,6 +278,12 @@ export class FieldRenderer {
       if (object instanceof THREE.Mesh) {
         object.geometry.dispose();
         if (Array.isArray(object.material)) object.material.forEach(m => m.dispose());
+      }
+    });
+    this.harvestHighlight.traverse(object => {
+      if (object instanceof THREE.Mesh) {
+        object.geometry.dispose();
+        if (!Array.isArray(object.material)) object.material.dispose();
       }
     });
     this.wheatMaterial.dispose();

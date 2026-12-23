@@ -18,7 +18,7 @@ export class Effects {
     this.points = new THREE.Points(geometry, new THREE.PointsMaterial({ color: 0xf4bd42, size: 0.18, transparent: true, opacity: 0.85, depthWrite: false }));
     this.points.frustumCulled = false;
     scene.add(this.points);
-    const breadGeometry = new THREE.CapsuleGeometry(0.28, 0.6, 3, 6);
+    const breadGeometry = new THREE.BoxGeometry(0.7, 0.35, 1.1);
     const breadMaterial = new THREE.MeshStandardMaterial({ color: 0xe0a34d, roughness: 0.9 });
     for (let i = 0; i < 24; i++) {
       const loaf = new THREE.Mesh(breadGeometry, breadMaterial);
